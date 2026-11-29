@@ -23,6 +23,7 @@ namespace THERadioReceiver
 		private GpioController gpioController = null!;
 		private Mcp23017 gpioExpander = null!;
 		private I2cController i2cController = null!;
+		private readonly AutoResetEvent encoderChange = new( false );
 
 		/// <summary>Gets the front-panel stereo indicator pin.</summary>
 		public GpioPin StereoLedPin { get; private set; } = null!;
@@ -143,6 +144,7 @@ namespace THERadioReceiver
 
 			QuadDecoder.CounterChanged += decoderEvent =>
 			{
+				Debug.WriteLine( $"LS7366R: raw=0x{decoderEvent.RawCount:X8}, direction={decoderEvent.Direction}, status=0x{decoderEvent.Status:X2}" );
 				_ = ( decoderEvent.Direction ) switch
 				{
 					( Ls7366.Direction.Up ) => Chassis.FMRadio.ApplyTune( true, "Tune Up command received." ),
@@ -152,7 +154,6 @@ namespace THERadioReceiver
 			};
 
 			QuadDecoder.ResetCounter();
-			QuadDecoder.Start();
 			#endregion
 
 			#region Initialize Remote Control IR decoder
@@ -165,6 +166,35 @@ namespace THERadioReceiver
 			BDDecoder.FrameDecoded += BDDecoder_FrameDecoded;
 			#endregion
 
+		}
+
+		/// <summary>Starts interrupt-driven encoder processing after the tuner has been initialized.</summary>
+		public void StartEncoder()
+		{
+			GpioPin encoderAPin = gpioExpander.OpenPin( Board.ExpanderPin.EncoderA );
+			encoderAPin.SetDriveMode( GpioPinDriveMode.InputPullUp );
+			GpioPin encoderBPin = gpioExpander.OpenPin( Board.ExpanderPin.EncoderB );
+			encoderBPin.SetDriveMode( GpioPinDriveMode.InputPullUp );
+
+			Thread encoderThread = new( EncoderWorker );
+			encoderThread.Start();
+			encoderAPin.ValueChanged += EncoderPin_ValueChanged;
+			encoderBPin.ValueChanged += EncoderPin_ValueChanged;
+			encoderChange.Set();
+		}
+
+		private void EncoderPin_ValueChanged( object sender, GpioPinValueChangedEventArgs args )
+		{
+			encoderChange.Set();
+		}
+
+		private void EncoderWorker()
+		{
+			while( true )
+			{
+				encoderChange.WaitOne();
+				QuadDecoder.ProcessChanges();
+			}
 		}
 
 		/// <summary>
@@ -196,7 +226,10 @@ namespace THERadioReceiver
 				_ => false
 			};
 
-			Chassis.FMRadio.TuneFrequency = tuneFrequency10kHz;
+			if( commandName == "Tuner Preset +" || commandName == "Tuner Preset -" )
+			{
+				Chassis.FMRadio.TuneFrequency = tuneFrequency10kHz;
+			}
 
 			Debug.WriteLine( $"IR command received: {commandName} (raw: 0x{arg:X4})" );
 		}

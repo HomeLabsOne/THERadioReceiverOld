@@ -236,14 +236,14 @@ namespace THERadioReceiver
 		{
 			Debug.WriteLine( logMessage );
 
-			TuneFrequency += ( ushort )( up ? 10 : -10 );
-
-			TuneFrequency = ( TuneFrequency ) switch
+			int frequency = TuneFrequency + ( up ? 10 : -10 );
+			frequency = ( frequency ) switch
 			{
 				( < 8700 ) => 8700,
 				( > 10800 ) => 10800,
-				_ => TuneFrequency
+				_ => frequency
 			};
+			TuneFrequency = ( ushort )frequency;
 
 			TunerModule.TuneToFm( frequency10kHz: TuneFrequency );
 

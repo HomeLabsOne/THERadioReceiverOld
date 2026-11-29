@@ -167,6 +167,8 @@ The main board, version 3.2, integrates:
 
 All modules are clearly separated, logically grouped, and electrically well-routed.
 
+The tuning encoder's A and B signals connect to both the LS7366R and MCP23017 port A pins GPA5 and GPA6. The expander's interrupt triggers a worker to read the LS7366R; the radio does not start the decoder's periodic polling. The counter preserves net movement between reads, but direction reversals between reads cannot be reconstructed. MCP23017 interrupts and port snapshots can coalesce rapid transitions, so a complete cycle may not always produce a separate notification; operation at the intended encoder speed must be verified on the hardware.
+
 ## 🔄 Changes from Previous Versions
 
 ✔ BSS138 level shifter removed

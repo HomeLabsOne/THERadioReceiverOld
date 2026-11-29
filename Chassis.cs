@@ -93,6 +93,7 @@ namespace THERadioReceiver
 			Settings.Load();
 			Panel.Initialize();
 			FMRadio.Initialize();
+			Panel.StartEncoder();
 			WebRadio.Initialize();
 			AudioSystem.Initialize();
 			//Ethernet.Initialize();

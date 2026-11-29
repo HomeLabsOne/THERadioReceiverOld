@@ -115,8 +115,8 @@ namespace THERadioReceiver
 			/// <summary>Auxiliary I²C bus data pin.</summary>
 			public const int A1SDA = FEZFeather.GpioPin.PB9; // 29
 
-			/// <summary>Interrupt input from the second-level I/O expander.</summary>
-			public const int IOExtINTA = FEZFeather.GpioPin.PD0; // 28
+			/// <summary>OLED reset pin.</summary>
+			public const int A5Reset = FEZFeather.GpioPin.PD0; // 28
 
 			/// <summary>Reset pin for the second-level I/O expander.</summary>
 			public const int IOExtReset = FEZFeather.GpioPin.PD1; // 27
@@ -154,8 +154,8 @@ namespace THERadioReceiver
 			/// <summary>Rotary encoder push-button input.</summary>
 			public const int EncoderKey = 7;
 
-			/// <summary>Audio codec chip-select control.</summary>
-			public const int CodecCCS = 8;
+			/// <summary>OLED Chip Select.</summary>
+			public const int A5ChipSelect = 8;
 
 			/// <summary>Output-enable control for the V2/V3 level shifter.</summary>
 			public const int V2V3OutputEnable = 9;
@@ -166,8 +166,8 @@ namespace THERadioReceiver
 			/// <summary>Tuner reset control.</summary>
 			public const int TunerReset = 11;
 
-			/// <summary>Real-time clock event input.</summary>
-			public const int RTCEVI = 12;
+			/// <summary>OLED Command/Data.</summary>
+			public const int A5CommandData = 12;
 
 			/// <summary>RDS indicator LED control.</summary>
 			public const int LedRDS = 13;
