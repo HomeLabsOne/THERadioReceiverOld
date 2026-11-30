@@ -89,6 +89,18 @@ namespace THERadioReceiver
 			return hasRdsInfo;
 		}
 
+		/// <summary>Displays the current frequency while seeking.</summary>
+		public void ShowSeek( ushort frequency )
+		{
+			display.SetLines( "Searching FM...", $"{frequency / 100}.{frequency % 100:D2} MHz" );
+		}
+
+		/// <summary>Displays an unsuccessful seek result.</summary>
+		public void ShowSeekResult( string message )
+		{
+			display.SetLines( "Searching FM...", message );
+		}
+
 		/// <summary>
 		/// Discards queued RDS frames and clears the cached RDS information.
 		/// </summary>

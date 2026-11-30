@@ -61,6 +61,13 @@ namespace THERadioReceiver
 		private bool infoThreadPaused = false;
 		private bool externalAudioPaused;
 		private bool networkSettingsPaused;
+		private bool audioMuteRequested;
+		private bool seeking;
+		private int seekGeneration;
+		private ushort seekStartFrequency;
+		private const int FmMinFrequency = 8700;
+		private const int FmMaxFrequency = 10800;
+		private const int FmStep = 10;
 		/// <summary>
 		/// The FM radio display.
 		/// </summary>
@@ -136,14 +143,12 @@ namespace THERadioReceiver
 
 				lock( infoThreadSync )
 				{
-					if( infoThreadPaused )
+					if( !infoThreadPaused && !seeking )
 					{
-						continue;
+						int signalLevel = GetSignalLevel();
+						bool hasRdsInfo = fmRadioDisplay.Update( TuneFrequency, signalLevel );
+						UpdateIndicatorLeds( hasRdsInfo );
 					}
-
-					int signalLevel = GetSignalLevel();
-					bool hasRdsInfo = fmRadioDisplay.Update( TuneFrequency, signalLevel );
-					UpdateIndicatorLeds( hasRdsInfo );
 				}
 
 				Thread.Sleep( loopDelayMilliseconds );
@@ -170,9 +175,8 @@ namespace THERadioReceiver
 			}
 
 			hasStereoSignal = ( signalStatus & 0x8000 ) != 0;
-			int qualityTimeStamp = qualityStatus & 0x03FF;
 			int score = rfLevelDbuV10 - ( ( usn + wam ) / 2 );
-			bool hasUsableSignal = qualityTimeStamp > 0 && score > SignalUsableScoreThreshold;
+			bool hasUsableSignal = IsUsableSignal( qualityStatus, rfLevelDbuV10, usn, wam );
 			hasTunedSignal = hasUsableSignal;
 
 			if( !hasUsableSignal )
@@ -193,6 +197,11 @@ namespace THERadioReceiver
 
 			WriteSignalDebug( qualityStatus, signalStatus, rfLevelDbuV10, hasUsableSignal: true, level: level, note: $"score={score} usn={usn} wam={wam} off={offsetKhz10} bw={bandwidthKhz10} mod={modulation}" );
 			return level;
+		}
+
+		private static bool IsUsableSignal( ushort qualityStatus, short rfLevelDbuV10, ushort usn, ushort wam )
+		{
+			return ( qualityStatus & 0x03FF ) > 0 && rfLevelDbuV10 - ( ( usn + wam ) / 2 ) > SignalUsableScoreThreshold;
 		}
 
 		/// <summary>
@@ -236,20 +245,169 @@ namespace THERadioReceiver
 		{
 			Debug.WriteLine( logMessage );
 
-			int frequency = TuneFrequency + ( up ? 10 : -10 );
-			frequency = ( frequency ) switch
+			lock( infoThreadSync )
 			{
-				( < 8700 ) => 8700,
-				( > 10800 ) => 10800,
-				_ => frequency
-			};
-			TuneFrequency = ( ushort )frequency;
-
-			TunerModule.TuneToFm( frequency10kHz: TuneFrequency );
+				CancelSeek( restartRds: !infoThreadPaused );
+				int frequency = TuneFrequency + ( up ? FmStep : -FmStep );
+				frequency = ( frequency ) switch
+				{
+					( < FmMinFrequency ) => FmMinFrequency,
+					( > FmMaxFrequency ) => FmMaxFrequency,
+					_ => frequency
+				};
+				TunerModule.TuneToFm( frequency10kHz: ( ushort )frequency );
+				TuneFrequency = ( ushort )frequency;
+			}
 
 			return true;
 		}
 
+		/// <summary>Starts a muted search for the next usable FM station.</summary>
+		/// <returns>True when a search was started; false when FM display updates are paused or a search is already running.</returns>
+		public bool SeekStation( bool up )
+		{
+			lock( infoThreadSync )
+			{
+				if( infoThreadPaused || seeking )
+				{
+					return false;
+				}
+
+				seekStartFrequency = TuneFrequency;
+				seeking = true;
+				int generation = ++seekGeneration;
+				try
+				{
+					TunerModule.SetAudioMute( true );
+					RdsSubSystem.Stop();
+					fmRadioDisplay.Clear();
+					hasTunedSignal = false;
+					hasStereoSignal = false;
+					UpdateIndicatorLeds( false );
+					fmRadioDisplay.ShowSeek( TuneFrequency );
+					new Thread( () => SeekWorker( up, generation ) ).Start();
+				}
+				catch
+				{
+					CancelSeek( restartRds: true );
+					throw;
+				}
+
+				return true;
+			}
+		}
+
+		private void SeekWorker( bool up, int generation )
+		{
+			bool found = false;
+			string failure = "No station found";
+			try
+			{
+				for( int step = 0; step < ( FmMaxFrequency - FmMinFrequency ) / FmStep; step++ )
+				{
+					lock( infoThreadSync )
+					{
+						if( !seeking || generation != seekGeneration ) return;
+						int frequency = TuneFrequency + ( up ? FmStep : -FmStep );
+						if( frequency > FmMaxFrequency ) frequency = FmMinFrequency;
+						if( frequency < FmMinFrequency ) frequency = FmMaxFrequency;
+						TunerModule.TuneToFm( ( ushort )frequency );
+						TuneFrequency = ( ushort )frequency;
+						fmRadioDisplay.ShowSeek( TuneFrequency );
+					}
+
+					Thread.Sleep( 45 );
+					lock( infoThreadSync )
+					{
+						if( !seeking || generation != seekGeneration ) return;
+						if( !TryGetSeekSignal( out bool usable ) ) throw new InvalidOperationException( "FM quality data read failed." );
+						if( !usable ) continue;
+					}
+
+					Thread.Sleep( 15 );
+					lock( infoThreadSync )
+					{
+						if( !seeking || generation != seekGeneration ) return;
+						if( !TryGetSeekSignal( out bool usable ) ) throw new InvalidOperationException( "FM quality data read failed." );
+						if( usable )
+						{
+							found = true;
+							break;
+						}
+					}
+				}
+			}
+			catch( Exception ex )
+			{
+				failure = "Seek error";
+				Debug.WriteLine( $"FM seek failed: {ex.Message}" );
+			}
+
+			lock( infoThreadSync )
+			{
+				if( !seeking || generation != seekGeneration ) return;
+				if( !found )
+				{
+					Debug.WriteLine( $"FM seek: {failure}" );
+					fmRadioDisplay.ShowSeekResult( failure );
+				}
+			}
+
+			if( !found ) Thread.Sleep( 1500 );
+
+			try
+			{
+				lock( infoThreadSync )
+				{
+					if( !seeking || generation != seekGeneration ) return;
+					if( found )
+					{
+						seeking = false;
+						try
+						{
+							RdsSubSystem.Start();
+						}
+						finally
+						{
+							TunerModule.SetAudioMute( audioMuteRequested );
+						}
+					}
+					else
+					{
+						CancelSeek( restartRds: true );
+					}
+				}
+			}
+			catch( Exception ex )
+			{
+				Debug.WriteLine( $"FM seek cleanup failed: {ex.Message}" );
+			}
+		}
+
+		private bool TryGetSeekSignal( out bool usable )
+		{
+			bool success = TunerModule.TryGetFmQualityData( out ushort status, out short level, out ushort usn, out ushort wam, out short _, out ushort _, out ushort _ );
+			usable = success && IsUsableSignal( status, level, usn, wam );
+			return success;
+		}
+
+		// Called with infoThreadSync held.
+		private void CancelSeek( bool restartRds )
+		{
+			if( !seeking ) return;
+			seeking = false;
+			seekGeneration++;
+			TunerModule.TuneToFm( seekStartFrequency );
+			TuneFrequency = seekStartFrequency;
+			try
+			{
+				if( restartRds ) RdsSubSystem.Start();
+			}
+			finally
+			{
+				TunerModule.SetAudioMute( audioMuteRequested );
+			}
+		}
 
 		/// <summary>
 		/// Updates the tuned, stereo, and RDS indicator LEDs.
@@ -321,6 +479,11 @@ namespace THERadioReceiver
 
 				bool shouldPause = externalAudioPaused || networkSettingsPaused;
 
+				if( shouldPause )
+				{
+					CancelSeek( restartRds: false );
+				}
+
 				if( shouldPause == infoThreadPaused )
 				{
 					return;
@@ -349,7 +512,11 @@ namespace THERadioReceiver
 		/// </param>
 		public void SetAudioMute( bool mute )
 		{
-			TunerModule?.SetAudioMute( mute );
+			lock( infoThreadSync )
+			{
+				audioMuteRequested = mute;
+				TunerModule?.SetAudioMute( mute || seeking );
+			}
 		}
 	}
 }

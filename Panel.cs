@@ -8,7 +8,6 @@ using ImplicateX.TinyCLR.Drivers.Display;
 using ImplicateX.TinyCLR.Drivers.Decoder;
 using ImplicateX.TinyCLR.Drivers.Decoder.IR;
 using ImplicateX.TinyCLR.Drivers.Expander;
-using ImplicateX.TinyCLR.Drivers.Tuner;
 
 namespace THERadioReceiver
 {
@@ -207,7 +206,6 @@ namespace THERadioReceiver
 		{
 			BinaryDistanceDecoder.Code.DENON.TryGetValue( arg.RawValue, out string commandName );
 
-			ushort tuneFrequency10kHz = ( ushort )( Chassis.FMRadio.TuneFrequency );
 			Debug.WriteLine( $"IR command received: {commandName} (raw: 0x{arg.RawValue:X4})" );
 
 			if( NetworkMenu.IsActive )
@@ -220,16 +218,11 @@ namespace THERadioReceiver
 			{
 				( "Tuning +" ) => Chassis.FMRadio.ApplyTune( true, "Tune Up command received." ),
 				( "Tuning -" ) => Chassis.FMRadio.ApplyTune( false, "Tune Down command received." ),
-				( "Tuner Preset +" ) => Chassis.FMRadio.TunerModule.SeekNextStation( Tef668x.SeekDirection.Up, out tuneFrequency10kHz ),
-				( "Tuner Preset -" ) => Chassis.FMRadio.TunerModule.SeekNextStation( Tef668x.SeekDirection.Down, out tuneFrequency10kHz ),
+				( "Tuner Preset +" ) => Chassis.FMRadio.SeekStation( true ),
+				( "Tuner Preset -" ) => Chassis.FMRadio.SeekStation( false ),
 				( "Tuner Band" ) => Chassis.AudioSystem.RequestAudioSourceToggle(),
 				_ => false
 			};
-
-			if( commandName == "Tuner Preset +" || commandName == "Tuner Preset -" )
-			{
-				Chassis.FMRadio.TuneFrequency = tuneFrequency10kHz;
-			}
 
 			Debug.WriteLine( $"IR command received: {commandName} (raw: 0x{arg:X4})" );
 		}

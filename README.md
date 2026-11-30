@@ -62,6 +62,8 @@ THERadioReceiver integrates three audio domains into a unified architecture:
 
 Reception through the TEF6686 automotive tuner DSP.
 
+The remote's **PRESET +/−** searches up or down for the next usable FM signal, wrapping at the band edges. The VFD shows the frequency being scanned and FM audio remains muted during the search. If no station is found, the previous frequency is restored. Manual tuning, opening network settings, or switching audio sources cancels the search and restores the previous frequency; additional seek requests are ignored while a search is running.
+
 ### 🌐 Web Radio
 
 Internet radio streaming via Ethernet and custom TinyCLR networking components.
