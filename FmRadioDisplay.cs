@@ -89,13 +89,19 @@ namespace THERadioReceiver
 			return hasRdsInfo;
 		}
 
-		/// <summary>Displays the current frequency while seeking.</summary>
+		/// <summary>
+		/// Displays the current frequency while seeking.
+		/// </summary>
+		/// <param name="frequency">The frequency to display.</param>
 		public void ShowSeek( ushort frequency )
 		{
 			display.SetLines( "Searching FM...", $"{frequency / 100}.{frequency % 100:D2} MHz" );
 		}
 
-		/// <summary>Displays an unsuccessful seek result.</summary>
+		/// <summary>
+		/// Displays the result of an unsuccessful seek operation.
+		/// </summary>
+		/// <param name="message">The message to display with the search status.</param>
 		public void ShowSeekResult( string message )
 		{
 			display.SetLines( "Searching FM...", message );
